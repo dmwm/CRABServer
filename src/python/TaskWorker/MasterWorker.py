@@ -326,6 +326,7 @@ class MasterWorker(object):
             abusers = []
             heavyUsers = []
             okUsers = []
+            usage = {}  # {username: (RUNNING tasks, jobs)} for the SCHEDSTATS lines
             self.logger.info("Tasks and Jobs already in the pool for users in WAITING")
             data = {'subresource':'counttasksandjobsbyuseranddagstatus',
                     'days': 30, 'dagmanstatus': 'RUNNING', 'username':''}
@@ -335,6 +336,7 @@ class MasterWorker(object):
                 nTasks = counts[0][0]
                 nJobs = counts[0][1]
                 nJobs = nJobs if nJobs else 0  # crabserver API returns nJobs=None if nTasks=0
+                usage[user] = (nTasks, nJobs)
                 self.logger.info("USAGE for %10s : WAITING: %3d - RUNNING Tasks: %3d with Jobs: %6d",
                                  user, len(tasks_by_user[user]), nTasks, nJobs)
                 if nTasks >= taskLimitForAbusers or nJobs >= jobLimitForAbusers:
@@ -352,9 +354,9 @@ class MasterWorker(object):
 
             self.logger.info("Abusers: %s", abusers)
             self.logger.info("Heavy users: %s", heavyUsers)
-            # for the SCHEDSTATS line: {username: (user class, number of WAITING tasks)}
+            # for the SCHEDSTATS lines: {username: (user class, WAITING tasks, RUNNING tasks, jobs)}
             usersByClass = [('ok', okUsers), ('heavy', heavyUsers), ('abuser', abusers)]
-            waitingUsers = {user: (userClass, len(tasks_by_user[user]))
+            waitingUsers = {user: (userClass, len(tasks_by_user[user]), *usage[user])
                             for userClass, users in usersByClass for user in users}
             # drop users above limit
             tasks_by_allowed_user = {user:tasks_by_user[user] for user in okUsers}
@@ -434,6 +436,11 @@ class MasterWorker(object):
                        "waiting_users": {"ok": 4, "heavy": 2, "abuser": 3},
                        "abusers": ["userA", "userB", "userC"], "heavy_users": ["userD", "userE"],
                        "selected": {"ok": 5, "heavy": 0, "abuser": 0, "kill": 0, "resubmit": 1}}
+        and one more line for each heavy user and abuser, with the numbers of its "USAGE for" line:
+          SCHEDSTATS: {"version": 1, "anomaly": {"user": "userA", "class": "abuser", "waiting": 3,
+                                                 "running_tasks": 101, "running_jobs": 1010}}
+        One line, i.e. one document in MONIT, per user so that Grafana can plot each user: with
+        several users in one document OpenSearch can not tell which number belongs to which user.
         "SCHEDSTATS: " followed by JSON on one line, so that filebeat + logstash can pick it up
         from twlog.txt with a single grok pattern and send it to MONIT.
         See https://github.com/dmwm/CRABServer/issues/9460 . Keep the prefix and bump "version" if
@@ -450,7 +457,7 @@ class MasterWorker(object):
         Logging problems are logged and ignored, they must not affect scheduling.
         :param limit: free slots in the queue at the start of the cycle
         :param selectedTasks: the tasks _externalScheduling returns
-        :param waitingUsers: {username: (user class, number of WAITING tasks to submit)}
+        :param waitingUsers: {username: (user class, WAITING tasks to submit, RUNNING tasks, jobs)}
                              {} if nothing is WAITING: waiting_* are logged as zeros
                              None if users were not classified in this cycle: waiting_* are
                              logged as null, not as zeros which would mean "nobody is waiting"
@@ -461,14 +468,18 @@ class MasterWorker(object):
             classes = ['ok', 'heavy', 'abuser']
             waiting = {'waiting_tasks': None, 'waiting_users': None,
                        'abusers': None, 'heavy_users': None}
+            anomalies = []
             if waitingUsers is not None:  # {} is not None: nothing WAITING gives zeros, not null
                 tasksByClass = dict.fromkeys(classes, 0)
                 usersByClass = dict.fromkeys(classes, 0)
                 namesByClass = {userClass: [] for userClass in classes}
-                for user, (userClass, nWaiting) in waitingUsers.items():
+                for user, (userClass, nWaiting, nTasks, nJobs) in waitingUsers.items():
                     tasksByClass[userClass] += nWaiting
                     usersByClass[userClass] += 1
                     namesByClass[userClass].append(user)
+                    if userClass != 'ok':
+                        anomalies.append({'user': user, 'class': userClass, 'waiting': nWaiting,
+                                          'running_tasks': nTasks, 'running_jobs': nJobs})
                 waiting = {'waiting_tasks': tasksByClass, 'waiting_users': usersByClass,
                            'abusers': sorted(namesByClass['abuser']),
                            'heavy_users': sorted(namesByClass['heavy'])}
@@ -483,6 +494,8 @@ class MasterWorker(object):
             stats = {'version': 1, 'limit': limit, 'dry_run': dryRun,
                      **waiting, 'selected': selected}
             self.logger.info("SCHEDSTATS: %s", json.dumps(stats))
+            for anomaly in anomalies:
+                self.logger.info("SCHEDSTATS: %s", json.dumps({'version': 1, 'anomaly': anomaly}))
         except Exception as ex:  # pylint: disable=broad-except
             self.logger.error("Cannot log SCHEDSTATS: %s", ex)
         return selectedTasks
