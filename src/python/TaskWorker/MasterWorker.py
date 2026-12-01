@@ -432,6 +432,7 @@ class MasterWorker(object):
           SCHEDSTATS: {"version": 1, "limit": 6, "dry_run": false,
                        "waiting_tasks": {"ok": 12, "heavy": 40, "abuser": 310},
                        "waiting_users": {"ok": 4, "heavy": 2, "abuser": 3},
+                       "abusers": ["userA", "userB", "userC"], "heavy_users": ["userD", "userE"],
                        "selected": {"ok": 5, "heavy": 0, "abuser": 0, "kill": 0, "resubmit": 1}}
         "SCHEDSTATS: " followed by JSON on one line, so that filebeat + logstash can pick it up
         from twlog.txt with a single grok pattern and send it to MONIT.
@@ -441,6 +442,8 @@ class MasterWorker(object):
           waiting_tasks: WAITING tasks to submit (not KILL/RESUBMIT), by class of their owner, after
                          abusersWhiteList. null if the cycle ended before users were classified
           waiting_users: users with such tasks, by class. null as waiting_tasks
+          abusers, heavy_users: sorted usernames, same users as in the "Abusers:" and
+                         "Heavy users:" lines. null as waiting_tasks
           selected:      tasks returned to _selectWork, which moves them to NEW (in dry run
                          mode all WAITING tasks to submit): SUBMIT by class of their owner,
                          KILL, RESUBMIT
@@ -456,14 +459,19 @@ class MasterWorker(object):
         """
         try:
             classes = ['ok', 'heavy', 'abuser']
-            waiting = {'waiting_tasks': None, 'waiting_users': None}
+            waiting = {'waiting_tasks': None, 'waiting_users': None,
+                       'abusers': None, 'heavy_users': None}
             if waitingUsers is not None:  # {} is not None: nothing WAITING gives zeros, not null
                 tasksByClass = dict.fromkeys(classes, 0)
                 usersByClass = dict.fromkeys(classes, 0)
-                for userClass, nWaiting in waitingUsers.values():
+                namesByClass = {userClass: [] for userClass in classes}
+                for user, (userClass, nWaiting) in waitingUsers.items():
                     tasksByClass[userClass] += nWaiting
                     usersByClass[userClass] += 1
-                waiting = {'waiting_tasks': tasksByClass, 'waiting_users': usersByClass}
+                    namesByClass[userClass].append(user)
+                waiting = {'waiting_tasks': tasksByClass, 'waiting_users': usersByClass,
+                           'abusers': sorted(namesByClass['abuser']),
+                           'heavy_users': sorted(namesByClass['heavy'])}
             selected = dict.fromkeys(classes + ['kill', 'resubmit'], 0)
             for task in selectedTasks:
                 if task['tm_task_command'] in ('KILL', 'RESUBMIT'):
