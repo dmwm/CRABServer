@@ -438,7 +438,7 @@ class MasterWorker(object):
                        "selected": {"ok": 5, "heavy": 0, "abuser": 0, "kill": 0, "resubmit": 1}}
         and one more line for each heavy user and abuser, with the numbers of its "USAGE for" line:
           SCHEDSTATS: {"version": 1, "anomaly": {"user": "userA", "class": "abuser", "waiting": 3,
-                                                 "running_tasks": 101, "running_jobs": 1010}}
+                                                 "running_tasks": 101, "jobs": 1010}}
         One line, i.e. one document in MONIT, per user so that Grafana can plot each user: with
         several users in one document OpenSearch can not tell which number belongs to which user.
         "SCHEDSTATS: " followed by JSON on one line, so that filebeat + logstash can pick it up
@@ -479,7 +479,7 @@ class MasterWorker(object):
                     namesByClass[userClass].append(user)
                     if userClass != 'ok':
                         anomalies.append({'user': user, 'class': userClass, 'waiting': nWaiting,
-                                          'running_tasks': nTasks, 'running_jobs': nJobs})
+                                          'running_tasks': nTasks, 'jobs': nJobs})
                 waiting = {'waiting_tasks': tasksByClass, 'waiting_users': usersByClass,
                            'abusers': sorted(namesByClass['abuser']),
                            'heavy_users': sorted(namesByClass['heavy'])}
