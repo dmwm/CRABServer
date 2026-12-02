@@ -85,10 +85,14 @@ class DagmanKiller(TaskAction):
         # all vanilla universe jobs, also to ensure that node_state file reports the DAG_Status as FAILED
         # and this must be done separately
 
+
         try:
             self.schedd.act(htcondor.JobAction.Remove, rootConst)
-            self.schedd.edit(jobConst, "JobExitCode", "50667")  # 50667 = removed by CRAB
-            self.schedd.act(htcondor.JobAction.Remove, jobConst)
+            # editing ads fails if there are no jobs in the queue, so check that first
+            jobsInQueue = self.schedd.query(constraint=jobConst, projection=['ClusterId'])
+            if jobsInQueue:
+                self.schedd.edit(jobConst, "JobExitCode", "50667")  # 50667 = removed by CRAB
+                self.schedd.act(htcondor.JobAction.Remove, jobConst)
         except  Exception as hte:
             msg = "The CRAB server backend was not able to kill the task,"
             msg += " because the Grid scheduler answered with an error."
