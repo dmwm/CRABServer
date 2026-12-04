@@ -118,6 +118,63 @@ function lookInTarFor {
   fi
 }
 
+function checkLumisInMask {
+  # check that a lumi JSON written by crab report (e.g. results/processedLumis.json, format
+  # {"run": [[firstLumi, lastLumi], ...]}) is not empty and every run:lumi in it is inside mask.
+  # Fail test otherwise. mask can be:
+  #   inline JSON in same format      e.g. '{"1": [[1,10],[20,25]]}'
+  #   path or https URL of such JSON  e.g. a certification (golden) JSON
+  #   a run range                     e.g. '273150-273300,273410-273420'
+  local lumisFile="$1"
+  local mask="$2"
+  [ $Verbose -ge 1 ] && echo "check that lumis in $lumisFile are inside mask $mask"
+  if [ ! -f "${lumisFile}" ]; then
+    echo "==> TEST FAILED: file ${lumisFile} not found"
+    return 1
+  fi
+  python3 - "${lumisFile}" "${mask}" <<'EOF' || return 1
+import json, os, sys
+lumisFile, mask = sys.argv[1], sys.argv[2]
+with open(lumisFile) as fd:
+    lumis = json.load(fd)
+lumiMask = None
+runRanges = []
+if mask.strip().startswith('{'):
+    lumiMask = json.loads(mask)
+elif mask.startswith('http'):
+    from urllib.request import urlopen
+    lumiMask = json.loads(urlopen(mask, timeout=120).read().decode('utf-8'))
+elif os.path.isfile(mask):
+    with open(mask) as fd:
+        lumiMask = json.load(fd)
+else:
+    for item in mask.replace(' ', '').split(','):
+        first, _, last = item.partition('-')
+        runRanges.append((int(first), int(last or first)))
+def inMask(run, lumi):
+    if lumiMask is None:
+        return any(first <= int(run) <= last for first, last in runRanges)
+    return any(int(first) <= lumi <= int(last) for first, last in lumiMask.get(str(run), []))
+nLumis = 0
+outside = []
+for run, ranges in lumis.items():
+    for first, last in ranges:
+        for lumi in range(int(first), int(last) + 1):
+            nLumis += 1
+            if not inMask(run, lumi):
+                outside.append('%s:%d' % (run, lumi))
+if nLumis == 0:
+    print('==> TEST FAILED: no lumis found in %s' % lumisFile)
+    sys.exit(1)
+if outside:
+    print('==> TEST FAILED: %d of %d lumis in %s are outside mask: %s' %
+          (len(outside), nLumis, lumisFile, ', '.join(outside[:20])))
+    sys.exit(1)
+print('OK: all %d lumis in %s are inside mask' % (nLumis, lumisFile))
+EOF
+  return 0
+}
+
 function crabCommand() {
   # execute crab command and write commandLog.txt
   # Fails test if command exit code is non 0
@@ -240,10 +297,11 @@ def writeScriptExe():
     os.chmod('SIMPLE-SCRIPT.sh', 0o744)  # script needs to be executable
     return
 
+LUMI_MASK_FOR_MC = '{"1": [[1,10],[20,25]]}'
+
 def writeLumiMask():
-    lumiMaskForMC = '{"1": [[1,10],[20,25]]}'
     with open('lumiMask.json', 'w', encoding='utf-8') as fp:
-        fp.write(lumiMaskForMC)
+        fp.write(LUMI_MASK_FOR_MC)
     return
 
 def changeInConf(configuration=None, paramName=None, paramValue=None, configSection=None):
