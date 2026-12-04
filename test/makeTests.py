@@ -38,6 +38,7 @@ from __future__ import print_function
 
 import os
 
+from testUtils import LUMI_MASK_FOR_MC
 from testUtils import writePset, writePset8cores, writeScriptExe, writeLumiMask, \
     writeConfigFile, writeTestSubmitScript, writeValidationScript
 
@@ -572,7 +573,8 @@ name = 'lumiMaskFile'
 changeDict = {'param': 'lumiMask', 'value': '"lumiMask.json"', 'section': 'Data'}
 confChangesList = [changeDict]
 testSubmitScript = dummyTestScript
-# make sure that the lumimask was really applied
+# make sure that the lumimask was really applied: lumis read by the jobs must be inside the mask
+# (since #9458 run/lumi lists are not in CRAB_AlgoArgs job ad anymore, use crab report instead)
 validationScript = """
 checkStatus ${taskName} COMPLETED
 statusCode=$?
@@ -587,9 +589,8 @@ case $statusCode in
     return 2  # run me again later
     ;;
 esac
-crabCommand getlog "--short --jobids=1 --proxy=$PROXY" || return 1
-lookFor "Retrieved job_out.1.*.txt" commandLog.txt || return 1
-lookFor "== JOB AD: CRAB_AlgoArgs.*1,10,20,25" "${workDir}/results/job_out.1.*.txt" || return 1
+crabCommand report "--dir=${workDir} --proxy=$PROXY" || return 1
+checkLumisInMask "${workDir}/results/processedLumis.json" '""" + LUMI_MASK_FOR_MC + """' || return 1
 """
 if SL6:  # skip: our lumiMask does not work on the primary input used for CMSSW_7 tests
     validationScript = dummyTestScript
@@ -600,9 +601,10 @@ writeValidationScript(testName=name, validationScript=validationScript)
 # lumiMask-URL
 if not SL6:  # skip on SL6, can't fetch lumMask from URL inside singularity
     name = 'lumiMaskUrl'
+    lumiMaskUrl = 'https://cms-service-dqmdc.web.cern.ch/CAF/certification/Collisions16/13TeV/ReReco/Final/Cert_271036-284044_13TeV_ReReco_07Aug2017_Collisions16_JSON.txt'
     confChangesList = []
     changeDict = {'param': 'lumiMask', 'section': 'Data',
-              'value': '"https://cms-service-dqmdc.web.cern.ch/CAF/certification/Collisions16/13TeV/ReReco/Final/Cert_271036-284044_13TeV_ReReco_07Aug2017_Collisions16_JSON.txt"'}
+              'value': '"' + lumiMaskUrl + '"'}
     confChangesList.append(changeDict)
     changeDict = {'param': 'inputDataset', 'section': 'Data',
               'value': '"/MuonEG/Run2016B-23Sep2016-v3/MINIAOD"'}
@@ -623,9 +625,8 @@ if not SL6:  # skip on SL6, can't fetch lumMask from URL inside singularity
     return 2  # run me again later
     ;;
 esac
-    crabCommand getlog "--short --jobids=1 --proxy=$PROXY" || return 1
-    lookFor "Retrieved job_out.1.*.txt" commandLog.txt || return 1
-    lookFor "== JOB AD: CRAB_AlgoArgs.*273158" "${workDir}/results/job_out.1.*.txt" || return 1
+    crabCommand report "--dir=${workDir} --proxy=$PROXY" || return 1
+    checkLumisInMask "${workDir}/results/processedLumis.json" '""" + lumiMaskUrl + """' || return 1
     """
     writeConfigFile(testName=name, listOfDicts=confChangesList)
     writeTestSubmitScript(testName=name, testSubmitScript=testSubmitScript)
@@ -661,9 +662,10 @@ writeValidationScript(testName=name, validationScript=validationScript)
 
 # runRange
 name = 'runRange'
+runRange = '273150-273300,273410-273420'
 confChangesList = []
 changeDict = {'param': name, 'section': 'Data',
-              'value': "'273150-273300,273410-273420'"}
+              'value': "'" + runRange + "'"}
 confChangesList.append(changeDict)
 changeDict = {'param': 'inputDataset', 'section': 'Data',
               'value': '"/MuonEG/Run2016B-23Sep2016-v3/MINIAOD"'}
@@ -684,9 +686,8 @@ case $statusCode in
     return 2  # run me again later
     ;;
 esac
-crabCommand getlog "--short --jobids=1 --proxy=$PROXY" || return 1
-lookFor "Retrieved job_out.1.*.txt" commandLog.txt || return 1
-lookFor "== JOB AD: CRAB_AlgoArgs.*273150" "${workDir}/results/job_out.1.*.txt" || return 1
+crabCommand report "--dir=${workDir} --proxy=$PROXY" || return 1
+checkLumisInMask "${workDir}/results/processedLumis.json" '""" + runRange + """' || return 1
 """
 if SL6:  # skip: our runRange does not work on the primary input used for CMSSW_7 tests
     validationScript = dummyTestScript
