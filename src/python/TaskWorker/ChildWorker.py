@@ -27,7 +27,7 @@ import signal
 from TaskWorker.WorkerExceptions import ChildUnexpectedExitException, ChildTimeoutException
 
 
-def startChildWorker(config, work, workArgs, logger):
+def startChildWorker(config, work, workArgs, logger, timeout=None):
     """
     Public function to run any function in child-worker.
 
@@ -39,11 +39,12 @@ def startChildWorker(config, work, workArgs, logger):
     :type workArgs: tuple
     :param logger: log object
     :param logger: logging.Logger
+    :param timeout: int (number of seconds)
 
     :returns: return value from `work()`
     :rtype: any
     """
-    procTimeout = config.FeatureFlags.childWorkerTimeout
+    procTimeout = timeout if timeout else config.FeatureFlags.childWorkerTimeout
     # Force start method to 'fork' to inherit logging setting. Otherwise logs
     # from child-worker will not go to log files in process/tasks or propagate
     # back to MasterWorker process.
