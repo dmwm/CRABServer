@@ -109,7 +109,7 @@ def processWorkerLoop(inputs, results, resthost, dbInstance, procnum, logger, lo
                 # return value is not used. outputs variable helps debugging/inspection
                 workOutput = startChildWorker(WORKER_CONFIG, work, args, logger, timeout)  # pylint: disable=unused-variable
             else:
-                workOutput = work(resthost, dbInstance, WORKER_CONFIG, task, procnum, inputargs)
+                workOutput = work(resthost, dbInstance, WORKER_CONFIG, task, procnum, inputargs)  # pylint: disable=unused-variable
             # note that the output of the "work" is assigned to a variable only to allow
             # inspection for debugging purposes, but we do not want to put it in the
             # multiprocess.Queue since in case it contains non-pickleable objects (htcondo.Submit e.g.)

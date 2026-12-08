@@ -52,7 +52,7 @@ def startChildWorker(config, work, workArgs, logger, timeout=None):
         future = executor.submit(_runChildWorker, work, workArgs, procTimeout, logger)
         try:
             # We don't return the result; just wait for completion; outputs variable helps debugging/inspection
-            outputs = future.result(timeout=procTimeout + 1)
+            outputs = future.result(timeout=procTimeout + 1)  # pylint: disable=unused-variable
         except BrokenProcessPool as e:
             raise ChildUnexpectedExitException('Child process exited unexpectedly.') from e
         except TimeoutError as e:
@@ -93,6 +93,7 @@ def _runChildWorker(work, workArgs, timeout, logger):
     logger.debug(f'Installing SIGALARM with timeout {timeout} seconds.')
     signal.signal(signal.SIGALRM, _signalHandler)
     signal.alarm(timeout)
-    outputs = work(*workArgs) # Run but don't return result (to avoid pickling issues); outputs variable helps debugging/inspection
+    # Run but don't return result (to avoid pickling issues); outputs variable helps debugging/inspection
+    outputs = work(*workArgs)  # pylint: disable=unused-variable
     logger.debug('Uninstalling SIGALARM.')
     signal.alarm(0)
