@@ -103,9 +103,13 @@ def processWorkerLoop(inputs, results, resthost, dbInstance, procnum, logger, lo
                WORKER_CONFIG.FeatureFlags.childWorker:
                 logger.debug(f'Run {work.__name__} in childWorker.')
                 args = (resthost, dbInstance, WORKER_CONFIG, task, procnum, inputargs)
-                workOutput = startChildWorker(WORKER_CONFIG, work, args, logger)
+                timeout = WORKER_CONFIG.FeatureFlags.childWorkerTimeout
+                if work.__name__ == "handleRecurring" and "RenewRemoteProxies" in task['tm_taskname']:
+                    timeout = 3600 * 6  # six hours
+                # return value is not used. outputs variable helps debugging/inspection
+                workOutput = startChildWorker(WORKER_CONFIG, work, args, logger, timeout)  # pylint: disable=unused-variable
             else:
-                workOutput = work(resthost, dbInstance, WORKER_CONFIG, task, procnum, inputargs)
+                workOutput = work(resthost, dbInstance, WORKER_CONFIG, task, procnum, inputargs)  # pylint: disable=unused-variable
             # note that the output of the "work" is assigned to a variable only to allow
             # inspection for debugging purposes, but we do not want to put it in the
             # multiprocess.Queue since in case it contains non-pickleable objects (htcondo.Submit e.g.)

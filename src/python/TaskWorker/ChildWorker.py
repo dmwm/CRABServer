@@ -27,7 +27,7 @@ import signal
 from TaskWorker.WorkerExceptions import ChildUnexpectedExitException, ChildTimeoutException
 
 
-def startChildWorker(config, work, workArgs, logger):
+def startChildWorker(config, work, workArgs, logger, timeout=None):
     """
     Public function to run any function in child-worker.
 
@@ -39,11 +39,12 @@ def startChildWorker(config, work, workArgs, logger):
     :type workArgs: tuple
     :param logger: log object
     :param logger: logging.Logger
+    :param timeout: int (number of seconds)
 
     :returns: return value from `work()`
     :rtype: any
     """
-    procTimeout = config.FeatureFlags.childWorkerTimeout
+    procTimeout = timeout if timeout else config.FeatureFlags.childWorkerTimeout
     # Force start method to 'fork' to inherit logging setting. Otherwise logs
     # from child-worker will not go to log files in process/tasks or propagate
     # back to MasterWorker process.
@@ -51,7 +52,7 @@ def startChildWorker(config, work, workArgs, logger):
         future = executor.submit(_runChildWorker, work, workArgs, procTimeout, logger)
         try:
             # We don't return the result; just wait for completion; outputs variable helps debugging/inspection
-            outputs = future.result(timeout=procTimeout + 1)
+            outputs = future.result(timeout=procTimeout + 1)  # pylint: disable=unused-variable
         except BrokenProcessPool as e:
             raise ChildUnexpectedExitException('Child process exited unexpectedly.') from e
         except TimeoutError as e:
@@ -92,6 +93,7 @@ def _runChildWorker(work, workArgs, timeout, logger):
     logger.debug(f'Installing SIGALARM with timeout {timeout} seconds.')
     signal.signal(signal.SIGALRM, _signalHandler)
     signal.alarm(timeout)
-    outputs = work(*workArgs) # Run but don't return result (to avoid pickling issues); outputs variable helps debugging/inspection
+    # Run but don't return result (to avoid pickling issues); outputs variable helps debugging/inspection
+    outputs = work(*workArgs)  # pylint: disable=unused-variable
     logger.debug('Uninstalling SIGALARM.')
     signal.alarm(0)
