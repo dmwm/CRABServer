@@ -63,6 +63,10 @@ class CRAB3ProxyRenewer():
         self.schedds = []
         self.restHost = None
         self.dbInstance = None
+        # outcome of the MyProxy retrievals done so far in this run, so that each user
+        # is asked to MyProxy once per run instead of once per schedd. Failures are kept too.
+        # {key: {'proxyfile': path or None, 'wasRenewedOK': bool}} with key = (userDN, vo, group, role)
+        self.proxyCache = {}
 
         tokenDir = getattr(self.config.TaskWorker, 'SEC_TOKEN_DIRECTORY', None)
         htcondor.param['SEC_TOKEN_DIRECTORY'] = tokenDir
@@ -119,6 +123,21 @@ class CRAB3ProxyRenewer():
             raise Exception("Failed to retrieve proxy.")
         return userproxy
 
+    def get_proxy(self, key, ad):
+        """
+        Returns {'proxyfile': path or None, 'wasRenewedOK': bool} for this key.
+        MyProxy is contacted only the first time a key is seen in this run; the outcome,
+        good or bad, is remembered and reused when the same user shows up on the next schedds.
+        """
+        if key not in self.proxyCache:
+            self.logger.info("Retrieving proxy for %s", str(key))
+            try:
+                proxyfile = self.get_proxy_from_MyProxy(ad)
+                self.proxyCache[key] = {'proxyfile': proxyfile, 'wasRenewedOK': True}
+            except Exception:
+                self.proxyCache[key] = {'proxyfile': None, 'wasRenewedOK': False}
+        return self.proxyCache[key]
+
     def push_new_proxy_to_schedd(self, schedd, ad, proxy):
         """ need a doc string here """
         if not hasattr(schedd, 'refreshGSIProxy'):
@@ -166,14 +185,13 @@ class CRAB3ProxyRenewer():
             ad_list.append(ad)
 
         for key, ad_list in ads.items():
-            self.logger.info("Retrieving proxy for %s", str(key))
-            try:
-                proxyfile = self.get_proxy_from_MyProxy(ad_list[0])
-            except Exception:
+            cached = self.get_proxy(key, ad_list[0])
+            if not cached['wasRenewedOK']:
                 self.logger.error("Failed to retrieve proxy.  Skipping user %s", key[0])
                 tasks = '\n\t'.join((ad['CRAB_ReqName'] for ad in ad_list))
                 self.logger.error("Will not update proxy for tasks:\n\t%s", tasks)
                 continue
+            proxyfile = cached['proxyfile']
             for ad in ad_list:
                 try:
                     self.push_new_proxy_to_schedd(schedd, ad, proxyfile)
