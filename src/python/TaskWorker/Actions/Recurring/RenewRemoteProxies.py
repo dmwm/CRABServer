@@ -26,7 +26,7 @@ class RenewRemoteProxies(BaseRecurringAction):
 
 MINPROXYLENGTH = 60 * 60 * 72
 QUERY_ATTRS = ['x509userproxyexpiration', 'CRAB_ReqName', 'ClusterId', 'ProcId',
-               'CRAB_UserHN', 'CRAB_UserDN', 'CRAB_UserVO', 'CRAB_UserGroup',
+               'CRAB_UserHN', 'CRAB_UserDN', 'CRAB_UserGroup',
                'CRAB_UserRole', 'JobStatus']
 
 class CRAB3ProxyRenewer():
@@ -63,6 +63,10 @@ class CRAB3ProxyRenewer():
         self.schedds = []
         self.restHost = None
         self.dbInstance = None
+        # outcome of the MyProxy retrievals done so far in this run, so that each user
+        # is asked to MyProxy once per run instead of once per schedd. Failures are kept too.
+        # {key: {'proxyfile': path or None, 'wasRenewedOK': bool}} with key = (userDN, group, role)
+        self.proxyCache = {}
 
         tokenDir = getattr(self.config.TaskWorker, 'SEC_TOKEN_DIRECTORY', None)
         htcondor.param['SEC_TOKEN_DIRECTORY'] = tokenDir
@@ -81,17 +85,14 @@ class CRAB3ProxyRenewer():
 
     def get_proxy_from_MyProxy(self, ad):
         """ need a doc string here """
-        vo = 'cms'
         group = ''
         role = ''
-        if 'CRAB_UserVO' in ad and ad['CRAB_UserVO']:
-            vo = ad['CRAB_UserVO']
         if 'CRAB_UserGroup' in ad and ad['CRAB_UserGroup'] and ad['CRAB_UserGroup'] is not classad.Value.Undefined:
             group = ad['CRAB_UserGroup']
         if 'CRAB_UserRole' in ad and ad['CRAB_UserRole'] and ad['CRAB_UserRole'] is not classad.Value.Undefined:
             role = ad['CRAB_UserRole']
         username = ad['CRAB_UserHN']
-        proxycfg = {'vo': vo,
+        proxycfg = {'vo': 'cms',  # CMS is the only VO, and WMCore Proxy hardcodes 'cms' anyhow
                     'logger': self.logger,
                     'myProxySvr': self.config.Services.MyProxy,
                     'proxyValidity' : '144:0',
@@ -105,28 +106,33 @@ class CRAB3ProxyRenewer():
                     'uisource': getattr(self.config.MyProxy, 'uisource', ''),
                     'credServerPath': self.config.MyProxy.credpath,
                     'cleanEnvironment' : getattr(self.config.MyProxy, 'cleanEnvironment', False)}
-
         proxy = Proxy(proxycfg)
         userproxy = proxy.getProxyFilename(serverRenewer=True)
-        # try first with new username_CRAB
         with tempSetLogLevel(logger=self.logger, level=logging.ERROR):
             proxy.logonRenewMyProxy()
             timeleft = proxy.getTimeLeft(userproxy)
-        if not timeleft or timeleft <= 0:
-            # if that fails, try with old fashioned DN hash
-            del proxycfg['userName']
-            proxy = Proxy(proxycfg)
-            with tempSetLogLevel(logger=self.logger, level=logging.ERROR):
-                proxy.logonRenewMyProxy()
-                timeleft = proxy.getTimeLeft(userproxy)
         if timeleft is None or timeleft <= 0:
-            self.logger.error("Impossible to retrieve proxy from %s for %s.", proxycfg['myProxySvr'], proxycfg['userDN'])
+            self.logger.error("Impossible to retrieve proxy from %s for %s (%s).", proxycfg['myProxySvr'], username, proxycfg['userDN'])
             self.logger.error("repeat the command in verbose mode")
-            proxycfg['userName'] = username + '_CRAB'
-            proxy = Proxy(proxycfg)
-            proxy.logonRenewMyProxy()
+            with tempSetLogLevel(logger=self.logger, level=logging.DEBUG):
+                proxy.logonRenewMyProxy()
             raise Exception("Failed to retrieve proxy.")
         return userproxy
+
+    def get_proxy(self, key, ad):
+        """
+        Returns {'proxyfile': path or None, 'wasRenewedOK': bool} for this key.
+        MyProxy is contacted only the first time a key is seen in this run; the outcome,
+        good or bad, is remembered and reused when the same user shows up on the next schedds.
+        """
+        if key not in self.proxyCache:
+            self.logger.info("Retrieving proxy for %s", str(key))
+            try:
+                proxyfile = self.get_proxy_from_MyProxy(ad)
+                self.proxyCache[key] = {'proxyfile': proxyfile, 'wasRenewedOK': True}
+            except Exception:
+                self.proxyCache[key] = {'proxyfile': None, 'wasRenewedOK': False}
+        return self.proxyCache[key]
 
     def push_new_proxy_to_schedd(self, schedd, ad, proxy):
         """ need a doc string here """
@@ -161,28 +167,24 @@ class CRAB3ProxyRenewer():
                     self.logger.info(msg)
                     continue
             user = ad['CRAB_UserDN']
-            vo = 'cms'
             group = ''
             role = ''
-            if 'CRAB_UserVO' in ad and ad['CRAB_UserVO']:
-                vo = ad['CRAB_UserVO']
             if 'CRAB_UserGroup' in ad and ad['CRAB_UserGroup'] and ad['CRAB_UserGroup'] is not classad.Value.Undefined:
                 group = ad['CRAB_UserGroup']
             if 'CRAB_UserRole' in ad and ad['CRAB_UserRole'] and ad['CRAB_UserRole'] is not classad.Value.Undefined:
                 role = ad['CRAB_UserRole']
-            key = (user, vo, group, role)
+            key = (user, group, role)
             ad_list = ads.setdefault(key, [])
             ad_list.append(ad)
 
         for key, ad_list in ads.items():
-            self.logger.info("Retrieving proxy for %s", str(key))
-            try:
-                proxyfile = self.get_proxy_from_MyProxy(ad_list[0])
-            except Exception:
+            cached = self.get_proxy(key, ad_list[0])
+            if not cached['wasRenewedOK']:
                 self.logger.error("Failed to retrieve proxy.  Skipping user %s", key[0])
                 tasks = '\n\t'.join((ad['CRAB_ReqName'] for ad in ad_list))
                 self.logger.error("Will not update proxy for tasks:\n\t%s", tasks)
                 continue
+            proxyfile = cached['proxyfile']
             for ad in ad_list:
                 try:
                     self.push_new_proxy_to_schedd(schedd, ad, proxyfile)
