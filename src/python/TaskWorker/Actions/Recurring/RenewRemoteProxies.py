@@ -115,11 +115,10 @@ class CRAB3ProxyRenewer():
             proxy.logonRenewMyProxy()
             timeleft = proxy.getTimeLeft(userproxy)
         if timeleft is None or timeleft <= 0:
-            self.logger.error("Impossible to retrieve proxy from %s for %s.", proxycfg['myProxySvr'], proxycfg['userDN'])
+            self.logger.error("Impossible to retrieve proxy from %s for %s (%s).", proxycfg['myProxySvr'], username, proxycfg['userDN'])
             self.logger.error("repeat the command in verbose mode")
-            proxycfg['userName'] = username + '_CRAB'
-            proxy = Proxy(proxycfg)
-            proxy.logonRenewMyProxy()
+            with tempSetLogLevel(logger=self.logger, level=logging.DEBUG):
+                proxy.logonRenewMyProxy()
             raise Exception("Failed to retrieve proxy.")
         return userproxy
 
