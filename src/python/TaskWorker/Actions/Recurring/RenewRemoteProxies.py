@@ -26,7 +26,7 @@ class RenewRemoteProxies(BaseRecurringAction):
 
 MINPROXYLENGTH = 60 * 60 * 72
 QUERY_ATTRS = ['x509userproxyexpiration', 'CRAB_ReqName', 'ClusterId', 'ProcId',
-               'CRAB_UserHN', 'CRAB_UserDN', 'CRAB_UserVO', 'CRAB_UserGroup',
+               'CRAB_UserHN', 'CRAB_UserDN', 'CRAB_UserGroup',
                'CRAB_UserRole', 'JobStatus']
 
 class CRAB3ProxyRenewer():
@@ -65,7 +65,7 @@ class CRAB3ProxyRenewer():
         self.dbInstance = None
         # outcome of the MyProxy retrievals done so far in this run, so that each user
         # is asked to MyProxy once per run instead of once per schedd. Failures are kept too.
-        # {key: {'proxyfile': path or None, 'wasRenewedOK': bool}} with key = (userDN, vo, group, role)
+        # {key: {'proxyfile': path or None, 'wasRenewedOK': bool}} with key = (userDN, group, role)
         self.proxyCache = {}
 
         tokenDir = getattr(self.config.TaskWorker, 'SEC_TOKEN_DIRECTORY', None)
@@ -85,17 +85,14 @@ class CRAB3ProxyRenewer():
 
     def get_proxy_from_MyProxy(self, ad):
         """ need a doc string here """
-        vo = 'cms'
         group = ''
         role = ''
-        if 'CRAB_UserVO' in ad and ad['CRAB_UserVO']:
-            vo = ad['CRAB_UserVO']
         if 'CRAB_UserGroup' in ad and ad['CRAB_UserGroup'] and ad['CRAB_UserGroup'] is not classad.Value.Undefined:
             group = ad['CRAB_UserGroup']
         if 'CRAB_UserRole' in ad and ad['CRAB_UserRole'] and ad['CRAB_UserRole'] is not classad.Value.Undefined:
             role = ad['CRAB_UserRole']
         username = ad['CRAB_UserHN']
-        proxycfg = {'vo': vo,
+        proxycfg = {'vo': 'cms',  # CMS is the only VO, and WMCore Proxy hardcodes 'cms' anyhow
                     'logger': self.logger,
                     'myProxySvr': self.config.Services.MyProxy,
                     'proxyValidity' : '144:0',
@@ -170,16 +167,13 @@ class CRAB3ProxyRenewer():
                     self.logger.info(msg)
                     continue
             user = ad['CRAB_UserDN']
-            vo = 'cms'
             group = ''
             role = ''
-            if 'CRAB_UserVO' in ad and ad['CRAB_UserVO']:
-                vo = ad['CRAB_UserVO']
             if 'CRAB_UserGroup' in ad and ad['CRAB_UserGroup'] and ad['CRAB_UserGroup'] is not classad.Value.Undefined:
                 group = ad['CRAB_UserGroup']
             if 'CRAB_UserRole' in ad and ad['CRAB_UserRole'] and ad['CRAB_UserRole'] is not classad.Value.Undefined:
                 role = ad['CRAB_UserRole']
-            key = (user, vo, group, role)
+            key = (user, group, role)
             ad_list = ads.setdefault(key, [])
             ad_list.append(ad)
 
