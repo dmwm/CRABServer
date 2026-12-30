@@ -10,6 +10,8 @@ from WMCore.REST.Error import ExecutionError
 from ServerUtilities import checkTaskLifetime
 from ServerUtilities import PUBLICATIONDB_STATUSES
 from ServerUtilities import NUM_DAYS_FOR_RESUBMITDRAIN
+from ServerUtilities import NUM_DAYS_FOR_TASKCLEANUP
+from ServerUtilities import TASKLIFETIME
 from ServerUtilities import getEpochFromDBTime
 
 from CRABInterface.Utilities import getDBinstance
@@ -370,10 +372,22 @@ class DataWorkflow(object):
         warnings = literal_eval(row.task_warnings.read() if row.task_warnings else '[]') #there should actually is a default, but just in case
         if killwarning:
             warnings += [killwarning]
-        warnings = str(warnings)
 
         if row.task_status in ['SUBMITTED', 'KILLFAILED', 'RESUBMITFAILED', 'FAILED', 'KILLED']:
-            self.api.modify(self.Task.SetStatusWarningTask_sql, status=["NEW"], command=["KILL"],
+            newStatus = "NEW"  # TaskWorker will do the kill
+            # Old tasks have been purged from the scheduler, there is nothing left to kill: set them
+            # KILLED right away. Do not pass them to TaskWorker, which only looks at tasks submitted
+            # in the last 2 months and would leave an older one in HOLDING forever. See #9489
+            taskAge = int((time.time() - getEpochFromDBTime(row.start_time)) / 86400)  # days since submission
+            cleanUpTime = int(TASKLIFETIME / 86400) + NUM_DAYS_FOR_TASKCLEANUP
+            if taskAge > cleanUpTime:
+                newStatus = "KILLED"
+                msg = "Task is older than %s days and purged from Grid scheduler." % cleanUpTime
+                msg += " Nothing to kill, status set to KILLED."
+                if msg not in warnings:
+                    warnings += [msg]
+                self.logger.info("Workflow %s is %s days old. %s", workflow, taskAge, msg)
+            self.api.modify(self.Task.SetStatusWarningTask_sql, status=[newStatus], command=["KILL"],
                             taskname=[workflow], warnings = [str(warnings)])
 
         elif row.task_status == 'TAPERECALL':

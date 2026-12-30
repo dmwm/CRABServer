@@ -79,6 +79,10 @@ MAX_POST_JOBS = 10
 TASKLIFETIME = 30 * 24 * 60 * 60  # 30 days in seconds
 # Number of days where the resubmission is not possible if the task is expiring
 NUM_DAYS_FOR_RESUBMITDRAIN = 7
+# Number of days after TASKLIFETIME when we consider that task files are purged from the scheduler.
+# The cleanup crontab on the schedulers removes them 8 days after CRAB_TaskEndTime, keep this larger.
+# Keep TASKLIFETIME + this well inside the time window where TaskWorker looks for work (2 months)
+NUM_DAYS_FOR_TASKCLEANUP = 10
 # Maximum number of days a task can stay in TAPERECALL status
 MAX_DAYS_FOR_TAPERECALL = 15
 # Threshold (in TB) to split a dataset among multiple sites when recalling from tape
